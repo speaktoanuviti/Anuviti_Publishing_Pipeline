@@ -164,14 +164,14 @@ def compose(screenshot_path, crop, headline, tip_title, tip_text, includes_label
     d.line((x0 + total + 22, 64, W - 150, 64), fill=BRONZE, width=2)
 
     # headline
-    size = 72
+    size = 66
     while True:
         f = serif(size)
         lines = wrap(d, headline, f, W - 150)
         if len(lines) <= 3 or size <= 56:
             break
         size -= 4
-    lh = int(size * 1.08)
+    lh = int(size * 1.06)
     y = 105
     for ln in lines:
         centered(d, y, ln, f, GREEN_TEXT)
@@ -184,7 +184,7 @@ def compose(screenshot_path, crop, headline, tip_title, tip_text, includes_label
     tip_box_w = W - 80
     tip_text_w = tip_box_w - 190
     tip_lines = wrap(d, tip_text, tip_f, tip_text_w)
-    tip_h = 36 + 50 + len(tip_lines) * 40 + 30
+    tip_h = 28 + 50 + len(tip_lines) * 38 + 24
     inc_f, inc_lab_f = sans(27), sans(30, medium=True)
     cta_f = serif(38, b"SemiBold")
     footer_h = 56 + (36 if disclaimer else 0) + 16
@@ -196,25 +196,26 @@ def compose(screenshot_path, crop, headline, tip_title, tip_text, includes_label
     shot = Image.open(screenshot_path).convert("RGB")
     if crop:
         shot = shot.crop(crop)
-    max_w = W - 160
+    max_w = W - 120
+    # show the WHOLE chosen section: fit it in the box; only if that would make
+    # it narrower than 78% of the box, use 78% width and trim the bottom
     scale = min(max_w / shot.width, shot_max_h / shot.height)
-    if shot.height * (max_w / shot.width) > shot_max_h and scale < 0.85 * max_w / shot.width:
-        # tall screenshot: use full width and keep the top part
-        scale = max_w / shot.width
+    if shot.width * scale < 0.78 * max_w:
+        scale = 0.78 * max_w / shot.width
         shot = shot.crop((0, 0, shot.width, int(shot_max_h / scale)))
     shot = shot.resize((int(shot.width * scale), int(shot.height * scale)), Image.LANCZOS)
     pad = 14
     card = Image.new("RGB", (shot.width + 2 * pad, shot.height + 2 * pad), (255, 255, 255))
     card.paste(shot, (pad, pad))
     cx = (W - card.width) // 2
-    cy = shot_top
+    cy = shot_top + max(0, (shot_max_h + 28 - card.height) // 2)
     sh = Image.new("RGBA", (card.width + 80, card.height + 80), (0, 0, 0, 0))
     ImageDraw.Draw(sh).rounded_rectangle((40, 50, card.width + 40, card.height + 50), 24,
                                          fill=(60, 70, 50, 70))
     bg.alpha_composite(sh.filter(ImageFilter.GaussianBlur(20)), (cx - 40, cy - 40))
     bg.alpha_composite(rounded(card, 20), (cx, cy))
     d = ImageDraw.Draw(bg)
-    y = cy + card.height + 26
+    y = shot_top + shot_max_h + 28 + 26
 
     # tip box
     box = Image.new("RGBA", (tip_box_w, tip_h), (*SAGE_LIGHT, 235))
@@ -223,11 +224,11 @@ def compose(screenshot_path, crop, headline, tip_title, tip_text, includes_label
     draw_bulb(d, 40 + 80, y + tip_h // 2 - 12)
     d.line((40 + 150, y + 30, 40 + 150, y + tip_h - 30), fill=GREEN, width=3)
     tx = 40 + 175
-    d.text((tx, y + 30), tip_title, font=tip_title_f, fill=GREEN_TEXT)
-    ty = y + 30 + 54
+    d.text((tx, y + 24), tip_title, font=tip_title_f, fill=GREEN_TEXT)
+    ty = y + 24 + 52
     for ln in tip_lines:
         d.text((tx, ty), ln, font=tip_f, fill=INK)
-        ty += 40
+        ty += 38
     y += tip_h + 26
 
     # includes row

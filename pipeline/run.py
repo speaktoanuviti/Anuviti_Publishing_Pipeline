@@ -30,7 +30,7 @@ _shots = json.loads(os.environ.get("SCREENSHOTS_JSON") or "{}")  # secret
 for _name, _cfg in PRODUCTS.items():
     if not _name.startswith("_"):
         _cfg["screenshots"] = _shots.get(_name, [])
-PHONE_CROP = (190, 240, 1560, 2690)
+PHONE_CROP = (190, 240, 1560, 1500)  # top part of a full-screen phone shot
 BG_DIR = os.path.join(ROOT, "assets", "backgrounds")
 BG_LIBRARY_MAX = int(os.environ.get("BG_LIBRARY_MAX", "500"))  # full-screen phone shots (1752 x 2800)
 
