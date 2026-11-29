@@ -154,7 +154,11 @@ def main():
     token = env("TELEGRAM_BOT_TOKEN")
     ups = requests.get(f"https://api.telegram.org/bot{token}/getUpdates",
                        params={"timeout": 0, "allowed_updates": json.dumps(["callback_query"])}, timeout=30).json()
+    if not ups.get("ok"):
+        tg("sendMessage", text=f"⚠️ Approval checker couldn't read Telegram: {ups.get('description')}")
+        raise SystemExit(1)
     updates = ups.get("result", [])
+    print(f"{len(updates)} tap(s) waiting")
     outbox = Outbox()
     now = dt.datetime.now(dt.timezone.utc)
     outbox.tidy(now)
