@@ -54,10 +54,16 @@ def col(row, *names):
     """Case- and space-insensitive column lookup."""
     norm = {k.strip().lower().replace(" ", "_"): v for k, v in row.items() if k}
     for n in names:
-        v = norm.get(n.lower().replace(" ", "_"))
+        n = n.lower().replace(" ", "_")
+        v = norm.get(n)
+        if v is None:  # tolerate headers like "Date (US Eastern)"
+            v = next((val for key, val in norm.items() if key.split("_(")[0] == n), None)
         if v and v.strip():
             return v.strip()
     return ""
+
+
+LAST_QUEUE_INFO = ""
 
 
 def read_queue(url, day):
@@ -65,6 +71,9 @@ def read_queue(url, day):
     r.raise_for_status()
     rows = list(csv.DictReader(io.StringIO(r.content.decode("utf-8-sig"))))
     want = day.isoformat()
+    global LAST_QUEUE_INFO
+    LAST_QUEUE_INFO = (f"{len(rows)} rows read; columns: {', '.join(list(rows[0].keys())[:6]) if rows else 'none'}; "
+                       f"dates seen: {', '.join(sorted({col(r, 'date') for r in rows})[-4:]) or 'none'}")
     out = []
     for row in rows:
         raw = col(row, "date")
@@ -241,7 +250,8 @@ def main():
 
     rows = read_queue(env("PIN_QUEUE_CSV_URL"), day)
     if not rows:
-        tg("sendMessage", text=f"⚠️ Anuviti pins: no rows in Pin Queue for {day:%a %d %b} (US Eastern). Did the daily run fill it?")
+        tg("sendMessage", text=f"⚠️ Anuviti pins: no rows in Pin Queue for {day:%a %d %b} (US Eastern). "
+                               f"Did the daily run fill it?\n\n({LAST_QUEUE_INFO})")
         return
 
     import tempfile
