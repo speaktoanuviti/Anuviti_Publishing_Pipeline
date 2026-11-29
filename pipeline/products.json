@@ -1,0 +1,43 @@
+{
+  "_note": "Fixed text per product. Screenshot Drive IDs live in the SCREENSHOTS_JSON secret, never in this repo. The daily run supplies headline, tip, image prompt, title, description, link and board.",
+  "Calm Starter": {
+    "includes_label": "Anuviti's free Calm Starter includes:",
+    "includes": [
+      "Low-Energy Day page",
+      "Task Starter",
+      "Brain Dump and Sort"
+    ],
+    "cta": "Get the 3 free Notion pages",
+    "disclaimer": null
+  },
+  "Calm Work Bundle": {
+    "includes_label": "The Calm Work Bundle includes:",
+    "includes": [
+      "Energy-based daily planner",
+      "Weekly and monthly plans",
+      "Brain dump, routines + more"
+    ],
+    "cta": "See the Calm Work Bundle",
+    "disclaimer": null
+  },
+  "Money Quest Fixed": {
+    "includes_label": "Money Quest: Fixed Income includes:",
+    "includes": [
+      "Weekly safe-to-spend",
+      "20 small quests",
+      "No-blame comeback page"
+    ],
+    "cta": "Get Money Quest",
+    "disclaimer": "A habit tool, not financial advice."
+  },
+  "Money Quest Flexible": {
+    "includes_label": "Money Quest: Flexible Income includes:",
+    "includes": [
+      "Lowest-month baseline",
+      "Buffer bar for one month of bills",
+      "No-blame comeback page"
+    ],
+    "cta": "Get Money Quest Flexible",
+    "disclaimer": "A habit tool, not financial advice."
+  }
+}

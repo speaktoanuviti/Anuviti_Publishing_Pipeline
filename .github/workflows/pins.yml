@@ -1,0 +1,51 @@
+name: Daily Anuviti pins
+
+on:
+  schedule:
+    - cron: "30 7 * * *"   # 07:30 UTC = 1:00 PM IST, after the 12:15 PM daily drafts run
+  workflow_dispatch:
+    inputs:
+      pin_date:
+        description: "US Eastern date to build (YYYY-MM-DD). Leave empty for today."
+        required: false
+      bg_mode:
+        description: "Backgrounds: ai (new each pin, saved), library (reuse saved, no AI), mix"
+        required: false
+        default: "ai"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pins
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Build pins and send to Telegram
+        env:
+          PIN_QUEUE_CSV_URL: ${{ secrets.PIN_QUEUE_CSV_URL }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SCREENSHOTS_JSON: ${{ secrets.SCREENSHOTS_JSON }}
+          PIN_DATE: ${{ github.event.inputs.pin_date }}
+          BG_MODE: ${{ github.event.inputs.bg_mode || vars.BG_MODE || 'ai' }}
+        run: python pipeline/run.py
+      - name: Save new AI backgrounds to the template library
+        if: always()
+        run: |
+          git config user.name "anuviti-pins-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add assets/backgrounds
+          git diff --cached --quiet || git commit -m "New backgrounds $(date -u +%F)"
+          git push
