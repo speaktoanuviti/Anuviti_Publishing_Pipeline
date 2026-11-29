@@ -265,3 +265,113 @@ def compose(screenshot_path, crop, headline, tip_title, tip_text, includes_label
 
     bg.convert("RGB").save(out_path, quality=92)
     return out_path
+
+
+def compose_tip(headline, subline, illustration, tip_title, points, soft_line, out_path,
+                disclaimer=None):
+    """Organic Tip pin (no screenshot), modelled on the '27 tabs open' reference:
+    headline, gentle subline, illustration, a reset box with 3 ticks, one soft
+    product line, footer. `illustration` is a PIL image (AI) or None."""
+    bg = fallback_background()
+    d = ImageDraw.Draw(bg)
+
+    # header
+    hf = serif(40, b"Medium")
+    lw = d.textlength("Anuviti", font=hf)
+    x0 = (W - lw) / 2
+    d.text((x0, 36), "Anuviti", font=hf, fill=GREEN)
+    d.line((150, 64, x0 - 22, 64), fill=BRONZE, width=2)
+    d.line((x0 + lw + 22, 64, W - 150, 64), fill=BRONZE, width=2)
+
+    # headline
+    size = 74
+    while True:
+        f = serif(size)
+        lines = wrap(d, headline, f, W - 140)
+        if len(lines) <= 3 or size <= 56:
+            break
+        size -= 4
+    lh = int(size * 1.06)
+    y = 100
+    for ln in lines:
+        centered(d, y, ln, f, GREEN_TEXT)
+        y += lh
+    if subline:
+        sf = serif(40, b"Regular")
+        y += 6
+        centered(d, y, subline, sf, GREEN_TEXT)
+        sw = min(d.textlength(subline, font=sf), W - 200)
+        draw_swoosh(d, W / 2, y + 56, sw * 0.8)
+        y += 80
+    else:
+        draw_swoosh(d, W / 2, y + 12, 380)
+        y += 46
+
+    # measure the bottom blocks
+    pf = sans(31)
+    tf = serif(42, b"SemiBold")
+    box_w = W - 100
+    pts = [p for p in points if p][:3]
+    pt_lines = [wrap(d, p, pf, box_w - 130) for p in pts]
+    box_h = 30 + 56 + sum(len(l) * 40 + 16 for l in pt_lines) + 20
+    mf = sans(29, medium=True)
+    m_lines = wrap(d, soft_line, mf, W - 220) if soft_line else []
+    soft_h = (30 + len(m_lines) * 38 + 30) if m_lines else 0
+    footer_h = 56 + (36 if disclaimer else 0) + 16
+    bottom_h = 24 + box_h + (22 + soft_h if soft_h else 0) + 18 + footer_h
+
+    # illustration panel (fills the space between headline and boxes)
+    ill_top = y + 6
+    ill_h = H - bottom_h - ill_top
+    if illustration is not None and ill_h > 220:
+        ill = ImageOps.fit(illustration.convert("RGB"), (W - 120, ill_h), Image.LANCZOS, centering=(0.5, 0.45))
+        sh = Image.new("RGBA", (ill.width + 80, ill.height + 80), (0, 0, 0, 0))
+        ImageDraw.Draw(sh).rounded_rectangle((40, 50, ill.width + 40, ill.height + 50), 30, fill=(60, 70, 50, 55))
+        bg.alpha_composite(sh.filter(ImageFilter.GaussianBlur(18)), (60 - 40, ill_top - 40))
+        bg.alpha_composite(rounded(ill, 30), (60, ill_top))
+        y = ill_top + ill_h + 24
+    else:
+        y = ill_top + max(0, (ill_h - 0) // 2) - 10 if ill_h > 0 else ill_top
+        y = min(y, H - bottom_h + 24)
+    d = ImageDraw.Draw(bg)
+
+    # reset box with ticks
+    box = Image.new("RGBA", (box_w, box_h), (*SAGE_LIGHT, 240))
+    bg.alpha_composite(rounded(box, 30), (50, y))
+    d = ImageDraw.Draw(bg)
+    centered(d, y + 24, tip_title or "Try this simple reset:", tf, GREEN_TEXT)
+    ty = y + 24 + 64
+    for lines_ in pt_lines:
+        draw_check(d, 50 + 56, ty + 20)
+        for ln in lines_:
+            d.text((50 + 96, ty), ln, font=pf, fill=INK)
+            ty += 40
+        ty += 16
+    y += box_h + 22
+
+    # soft product line
+    if m_lines:
+        soft = Image.new("RGBA", (W - 160, soft_h), (*CREAM, 245))
+        soft = rounded(soft, 26)
+        bg.alpha_composite(soft, (80, y))
+        d = ImageDraw.Draw(bg)
+        d.rounded_rectangle((80, y, W - 80, y + soft_h), 26, outline=SAGE, width=2)
+        my = y + 30
+        for ln in m_lines:
+            centered(d, my, ln, mf, GREEN_TEXT)
+            my += 38
+        y += soft_h + 18
+    else:
+        y += 4
+
+    # footer
+    ff = serif(36, b"Medium")
+    fw = d.textlength("Anuviti", font=ff)
+    centered(d, y, "Anuviti", ff, GREEN)
+    d.line((W / 2 - fw / 2 - 150, y + 24, W / 2 - fw / 2 - 20, y + 24), fill=GREEN, width=2)
+    d.line((W / 2 + fw / 2 + 20, y + 24, W / 2 + fw / 2 + 150, y + 24), fill=GREEN, width=2)
+    if disclaimer:
+        centered(d, y + 48, disclaimer, sans(23), INK)
+
+    bg.convert("RGB").save(out_path, quality=92)
+    return out_path

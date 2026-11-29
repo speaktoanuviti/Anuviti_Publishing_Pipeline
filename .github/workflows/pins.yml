@@ -46,7 +46,7 @@ jobs:
         run: |
           git config user.name "anuviti-pins-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add assets/backgrounds
+          git add assets/backgrounds assets/illustrations
           if ! git diff --cached --quiet; then
             git commit -m "New backgrounds $(date -u +%F)"
             git pull --rebase -q origin main

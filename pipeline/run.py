@@ -14,6 +14,7 @@ import datetime as dt
 import io
 import json
 import os
+import re
 import sys
 import traceback
 from zoneinfo import ZoneInfo
@@ -22,7 +23,7 @@ import requests
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(__file__))
-from compose import compose  # noqa: E402
+from compose import compose, compose_tip  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PRODUCTS = json.load(open(os.path.join(ROOT, "pipeline", "products.json")))
@@ -39,6 +40,12 @@ STYLE = ("Soft watercolor illustration background for a Pinterest pin. Warm crea
          "muted sage green leaves and botanical sprigs only around the edges and corners, "
          "a large plain empty cream area in the middle. Calm, cozy, uncluttered, muted colors. "
          "No text, no letters, no words, no logos, no people, no hands, no screens, no devices.")
+
+ILLUSTRATION_STYLE = ("Warm, gentle watercolor and ink illustration, cozy and calm, muted sage green, "
+                      "warm cream and soft brown palette, soft light, plenty of breathing room, friendly "
+                      "and relatable, landscape composition. No text, no letters, no words, no logos, "
+                      "no brand names, no screens with readable content.")
+ILL_DIR = os.path.join(ROOT, "assets", "illustrations")
 
 errors, notes = [], []
 
@@ -98,13 +105,13 @@ def drive_image(file_id):
     return Image.open(io.BytesIO(r.content))
 
 
-def cf_background(prompt):
+def cf_background(prompt, style=None, size=(768, 1152)):
     acct, token = env("CF_ACCOUNT_ID"), env("CF_API_TOKEN")
     url = f"https://api.cloudflare.com/client/v4/accounts/{acct}/ai/run/{CF_MODEL}"
     files = {
-        "prompt": (None, f"{prompt}. {STYLE}" if prompt else STYLE),
-        "width": (None, "768"),
-        "height": (None, "1152"),
+        "prompt": (None, f"{prompt}. {style or STYLE}" if prompt else (style or STYLE)),
+        "width": (None, str(size[0])),
+        "height": (None, str(size[1])),
     }
     r = requests.post(url, headers={"Authorization": f"Bearer {token}"}, files=files, timeout=180)
     if r.status_code != 200:
@@ -119,25 +126,27 @@ def cf_background(prompt):
     return Image.open(io.BytesIO(base64.b64decode(img)))
 
 
-def save_to_library(img, day, i, product):
-    """Keep every AI background so the template inventory grows."""
-    os.makedirs(BG_DIR, exist_ok=True)
+def save_to_library(img, day, i, product, folder=None):
+    """Keep every AI image so the template inventory grows."""
+    folder = folder or BG_DIR
+    os.makedirs(folder, exist_ok=True)
     slug = product.lower().replace(" ", "-")
-    path = os.path.join(BG_DIR, f"{day.isoformat()}-{i}-{slug}.jpg")
+    path = os.path.join(folder, f"{day.isoformat()}-{i}-{slug}-{int(dt.datetime.now().timestamp())}.jpg")
     img.convert("RGB").save(path, quality=88)
-    files = sorted(f for f in os.listdir(BG_DIR) if f.endswith(".jpg"))
+    files = sorted(f for f in os.listdir(folder) if f.endswith(".jpg"))
     for old in files[:-BG_LIBRARY_MAX]:   # cap the library, drop the oldest
-        os.remove(os.path.join(BG_DIR, old))
+        os.remove(os.path.join(folder, old))
     return path
 
 
-def from_library(seed):
-    files = sorted(f for f in os.listdir(BG_DIR) if f.endswith(".jpg")) if os.path.isdir(BG_DIR) else []
+def from_library(seed, folder=None):
+    folder = folder or BG_DIR
+    files = sorted(f for f in os.listdir(folder) if f.endswith(".jpg")) if os.path.isdir(folder) else []
     if not files:
         return None, None
     import random
     name = random.Random(seed).choice(files)
-    return Image.open(os.path.join(BG_DIR, name)), name
+    return Image.open(os.path.join(folder, name)), name
 
 
 def tg(method, **kw):
@@ -175,6 +184,8 @@ def build_one(row, i, day, bg_mode, out_dir, force_ai=False):
         raise RuntimeError("Headline is empty")
     if product.startswith("Money Quest") and "adhd" in " ".join(v or "" for v in row.values()).lower():
         raise RuntimeError("Money Quest row contains 'ADHD'. Skipped (brand rule).")
+    if is_tip(row):
+        return build_tip(row, i, day, bg_mode, out_dir, force_ai, cfg), product
 
     sid = col(row, "screenshot_id", "screenshot")
     shots = cfg["screenshots"]
@@ -216,6 +227,39 @@ def build_one(row, i, day, bg_mode, out_dir, force_ai=False):
     return out_path, product
 
 
+def is_tip(row):
+    return col(row, "post_type", "type").lower().startswith("tip")
+
+
+def build_tip(row, i, day, bg_mode, out_dir, force_ai, cfg):
+    product = col(row, "product")
+    points = [col(row, f"point_{n}") for n in (1, 2, 3)]
+    if not any(points):  # fall back to splitting the tip text into sentences
+        points = [p.strip() for p in re.split(r"(?<=[.!?])\s+", col(row, "tip_text")) if p.strip()][:3]
+    if not any(points):
+        raise RuntimeError("Tip pin has no Point 1-3 (or Tip text)")
+    ill = None
+    want_ai = force_ai or bg_mode != "library"
+    if want_ai:
+        try:
+            ill = cf_background(col(row, "image_prompt", "prompt"), style=ILLUSTRATION_STYLE, size=(1024, 768))
+            save_to_library(ill, day, i, product, folder=ILL_DIR)
+        except Exception as e:
+            notes.append(f"Pin {i}: AI illustration failed ({str(e)[:150]})")
+    if ill is None:
+        import random
+        ill, name = from_library(f"{day}-{i}-{random.random() if force_ai else ''}", folder=ILL_DIR)
+        if not name:
+            notes.append(f"Pin {i}: no illustration available, made a text-only tip pin")
+    slug = product.lower().replace(" ", "-")
+    out_path = os.path.join(out_dir, f"{day.isoformat()}-{i}-{slug}-tip.jpg")
+    compose_tip(col(row, "headline"), col(row, "subline"), ill,
+                col(row, "tip_title") or "Try this simple reset:", points,
+                col(row, "soft_mention", "soft_line"), out_path,
+                disclaimer=cfg.get("disclaimer"))
+    return out_path
+
+
 def description_for(row):
     product = col(row, "product")
     cfg = PRODUCTS.get(product, {})
@@ -227,7 +271,8 @@ def description_for(row):
 
 def send_for_approval(path, row, i, day, total=None):
     product = col(row, "product")
-    details = (f"{i}. {product} · {col(row, 'slot', 'time')}\n\n"
+    kind = "Tip pin" if is_tip(row) else "Sell pin"
+    details = (f"{i}. {product} · {kind} · {col(row, 'slot', 'time')}\n\n"
                f"Title: {col(row, 'title')}\n\n"
                f"Description: {description_for(row)}\n\n"
                f"Link: {col(row, 'link')}\n"
@@ -235,7 +280,7 @@ def send_for_approval(path, row, i, day, total=None):
     with open(path, "rb") as fh:
         tg("sendPhoto", caption=details[:1024], files={"photo": fh})
         fh.seek(0)
-        short = (f"Pin {i}{f' of {total}' if total else ''} · {product} · {day:%a %d %b} {col(row, 'slot', 'time')}\n"
+        short = (f"Pin {i}{f' of {total}' if total else ''} · {product} · {'Tip' if is_tip(row) else 'Sell'} · {day:%a %d %b} {col(row, 'slot', 'time')}\n"
                  f"Full-quality file. Approve to queue it in Buffer.")
         tg("sendDocument", caption=short, reply_markup=buttons(day, i),
            files={"document": (os.path.basename(path), fh, "image/jpeg")})

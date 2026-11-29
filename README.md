@@ -37,9 +37,16 @@ Secrets (Settings → Secrets and variables → Actions → Secrets):
 
 Optional variable (same page → Variables): `BG_MODE` = `ai` (default), `library` (no AI, reuse saved backgrounds), or `mix`.
 
+## Two pin types
+
+- **Sell** (default): real product screenshot, tip box, "includes" row, button.
+- **Tip**: organic, helpful tip for neurodivergent folks. Headline, subline, an AI illustration, a box with 3 ticked points, one soft product line. No screenshot. AI illustrations are kept in `assets/illustrations/`.
+
 ## Pin Queue columns
 
-Date (YYYY-MM-DD, US Eastern) · Slot · Product · Headline · Tip title · Tip text · Image prompt · Title · Description · Link · Board · Screenshot ID (optional) · Status
+Date (YYYY-MM-DD, US Eastern) · Slot · Product · Headline · Tip title · Tip text · Image prompt · Title · Description · Link · Board · Screenshot ID (optional) · Status · Post type (Tip/Sell) · Subline · Point 1 · Point 2 · Point 3 · Soft mention
+
+Sell pins use Tip title + Tip text. Tip pins use Subline, Tip title (box heading), Point 1-3 and Soft mention; the Image prompt describes the illustration.
 
 Product must be one of: `Calm Starter`, `Calm Work Bundle`, `Money Quest Fixed`, `Money Quest Flexible`.
 Money Quest rows containing "ADHD" are skipped, and the disclaimer is added to the description if missing.
