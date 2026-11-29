@@ -1,0 +1,46 @@
+name: Act on Telegram approvals
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"   # every 10 minutes (GitHub may delay a little)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pins
+  cancel-in-progress: false
+
+jobs:
+  approve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Process taps (approve -> Buffer, reject, new background)
+        env:
+          PIN_QUEUE_CSV_URL: ${{ secrets.PIN_QUEUE_CSV_URL }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SCREENSHOTS_JSON: ${{ secrets.SCREENSHOTS_JSON }}
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python pipeline/approve.py
+      - name: Save any new AI backgrounds
+        if: always()
+        run: |
+          git config user.name "anuviti-pins-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add assets/backgrounds
+          if ! git diff --cached --quiet; then
+            git commit -m "New backgrounds $(date -u +%F)"
+            git pull --rebase -q origin main
+            git push
+          fi

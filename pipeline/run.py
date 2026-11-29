@@ -3,11 +3,11 @@
 1. Reads today's rows from the Pin Queue tab (published as CSV).
 2. For each pin: downloads the product screenshot from Drive, asks Cloudflare
    Workers AI for a background only, and composes the pin with Pillow.
-3. Sends each pin + title/description/link/board to Telegram, then a summary.
-   Finished pins are NOT stored in the repo. Only AI backgrounds are kept
+3. Sends each pin to Telegram with Approve / Reject / New background buttons.
+   pipeline/approve.py (every 10 min) acts on the taps: only an approved pin
+   is queued in Buffer. Nothing is ever posted without Kaavya's tap.
+   Finished pins are NOT stored on main. Only AI backgrounds are kept
    (assets/backgrounds/), so the template library grows.
-
-It never schedules or posts anything. Kaavya queues pins in Buffer herself.
 """
 import csv
 import datetime as dt
@@ -134,6 +134,8 @@ def from_library(seed):
 def tg(method, **kw):
     token, chat = env("TELEGRAM_BOT_TOKEN"), env("TELEGRAM_CHAT_ID")
     files = kw.pop("files", None)
+    if "reply_markup" in kw and not isinstance(kw["reply_markup"], str):
+        kw["reply_markup"] = json.dumps(kw["reply_markup"])
     r = requests.post(f"https://api.telegram.org/bot{token}/{method}",
                       data={"chat_id": chat, **kw}, files=files, timeout=60)
     if r.status_code != 200:
@@ -141,9 +143,97 @@ def tg(method, **kw):
     return r
 
 
+EASTERN = ZoneInfo("America/New_York")
+
+
+def buttons(day, i):
+    k = f"{day.isoformat()}|{i}"
+    return {"inline_keyboard": [[
+        {"text": "✅ Approve", "callback_data": f"a|{k}"},
+        {"text": "❌ Reject", "callback_data": f"r|{k}"},
+        {"text": "🔁 New background", "callback_data": f"n|{k}"},
+    ]]}
+
+
+def build_one(row, i, day, bg_mode, out_dir, force_ai=False):
+    """Compose one pin. Returns (path, product). Raises on hard errors."""
+    product = col(row, "product")
+    cfg = PRODUCTS.get(product)
+    if not cfg:
+        raise RuntimeError(f"Unknown product '{product}'. Use one of: {', '.join(k for k in PRODUCTS if not k.startswith('_'))}")
+    headline = col(row, "headline")
+    if not headline:
+        raise RuntimeError("Headline is empty")
+    if product.startswith("Money Quest") and "adhd" in " ".join(v or "" for v in row.values()).lower():
+        raise RuntimeError("Money Quest row contains 'ADHD'. Skipped (brand rule).")
+
+    sid = col(row, "screenshot_id", "screenshot")
+    shots = cfg["screenshots"]
+    if not shots and not sid:
+        raise RuntimeError(f"No screenshots for '{product}' in the SCREENSHOTS_JSON secret")
+    pick = next((s for s in shots if s["id"] == sid), None) if sid else None
+    pick = pick or ({"id": sid, "crop": "phone"} if sid else shots[day.toordinal() % len(shots)])
+    shot = drive_image(pick["id"])
+    crop = PHONE_CROP if pick["crop"] == "phone" else tuple(pick["crop"])
+    if crop[2] > shot.width or crop[3] > shot.height:
+        crop = None
+    shot_path = os.path.join(out_dir, f"_shot{i}.png")
+    shot.convert("RGB").save(shot_path)
+
+    bg = None
+    want_ai = force_ai or bg_mode == "ai" or (bg_mode == "mix" and (day.toordinal() + i) % 2 == 0)
+    if want_ai:
+        try:
+            bg = cf_background(col(row, "image_prompt", "prompt"))
+            save_to_library(bg, day, i, product)
+        except Exception as e:
+            notes.append(f"Pin {i}: AI background failed ({str(e)[:150]})")
+    if bg is None:
+        import random
+        bg, name = from_library(f"{day}-{i}-{random.random() if force_ai else ''}")
+        if name and want_ai:
+            notes[-1] += f", reused saved background {name}"
+        elif not name:
+            notes.append(f"Pin {i}: used built-in background")
+
+    slug = product.lower().replace(" ", "-")
+    out_path = os.path.join(out_dir, f"{day.isoformat()}-{i}-{slug}.jpg")
+    compose(shot_path, crop, headline,
+            col(row, "tip_title") or "One small step",
+            col(row, "tip_text") or "",
+            cfg["includes_label"], cfg["includes"], cfg["cta"], out_path,
+            disclaimer=cfg.get("disclaimer"), background=bg)
+    os.remove(shot_path)
+    return out_path, product
+
+
+def description_for(row):
+    product = col(row, "product")
+    cfg = PRODUCTS.get(product, {})
+    desc = col(row, "description")
+    if cfg.get("disclaimer") and cfg["disclaimer"].lower() not in desc.lower():
+        desc = (desc + " " + cfg["disclaimer"]).strip()
+    return desc
+
+
+def send_for_approval(path, row, i, day, total=None):
+    product = col(row, "product")
+    details = (f"{i}. {product} · {col(row, 'slot', 'time')}\n\n"
+               f"Title: {col(row, 'title')}\n\n"
+               f"Description: {description_for(row)}\n\n"
+               f"Link: {col(row, 'link')}\n"
+               f"Board: {col(row, 'board')}")
+    with open(path, "rb") as fh:
+        tg("sendPhoto", caption=details[:1024], files={"photo": fh})
+        fh.seek(0)
+        short = (f"Pin {i}{f' of {total}' if total else ''} · {product} · {day:%a %d %b} {col(row, 'slot', 'time')}\n"
+                 f"Full-quality file. Approve to queue it in Buffer.")
+        tg("sendDocument", caption=short, reply_markup=buttons(day, i),
+           files={"document": (os.path.basename(path), fh, "image/jpeg")})
+
+
 def main():
-    eastern = ZoneInfo("America/New_York")
-    day = dt.date.fromisoformat(os.environ["PIN_DATE"]) if os.environ.get("PIN_DATE") else dt.datetime.now(eastern).date()
+    day = dt.date.fromisoformat(os.environ["PIN_DATE"]) if os.environ.get("PIN_DATE") else dt.datetime.now(EASTERN).date()
     # BG_MODE: "ai" = new AI background each pin (saved to the library),
     #          "library" = reuse saved backgrounds only (no AI),
     #          "mix" = AI for half the pins, library for the rest.
@@ -156,83 +246,19 @@ def main():
 
     import tempfile
     out_dir = tempfile.mkdtemp(prefix="pins-")  # outside the repo, never committed
-    tg("sendMessage", text=f"🌿 Anuviti pins for {day:%a %d %b} (post 6:00–7:30 PM ET). {len(rows)} coming up.")
-
+    tg("sendMessage", text=f"🌿 Anuviti pins for {day:%a %d %b} (post 6:00–7:30 PM ET). {len(rows)} coming up. "
+                           f"Tap ✅ to queue a pin in Buffer, ❌ to drop it, 🔁 for a new background.")
     made = 0
     for i, row in enumerate(rows, 1):
-        product = col(row, "product")
         try:
-            cfg = PRODUCTS.get(product)
-            if not cfg:
-                raise RuntimeError(f"Unknown product '{product}'. Use one of: {', '.join(k for k in PRODUCTS if not k.startswith('_'))}")
-            headline = col(row, "headline")
-            if not headline:
-                raise RuntimeError("Headline is empty")
-            if product.startswith("Money Quest") and "adhd" in " ".join(row.values()).lower():
-                raise RuntimeError("Money Quest row contains 'ADHD'. Skipped (brand rule).")
-
-            # screenshot: explicit id in the row, else rotate by day
-            sid = col(row, "screenshot_id", "screenshot")
-            shots = cfg["screenshots"]
-            if not shots and not sid:
-                raise RuntimeError(f"No screenshots for '{product}' in the SCREENSHOTS_JSON secret")
-            pick = next((s for s in shots if s["id"] == sid), None) if sid else None
-            pick = pick or ({"id": sid, "crop": "phone"} if sid else shots[day.toordinal() % len(shots)])
-            shot = drive_image(pick["id"])
-            crop = PHONE_CROP if pick["crop"] == "phone" else tuple(pick["crop"])
-            if crop[2] > shot.width or crop[3] > shot.height:
-                crop = None
-            shot_path = os.path.join(out_dir, f"_shot{i}.png")
-            shot.convert("RGB").save(shot_path)
-
-            bg = None
-            want_ai = bg_mode == "ai" or (bg_mode == "mix" and (day.toordinal() + i) % 2 == 0)
-            if want_ai:
-                try:
-                    bg = cf_background(col(row, "image_prompt", "prompt"))
-                    save_to_library(bg, day, i, product)
-                except Exception as e:  # fall back, keep going
-                    notes.append(f"Pin {i}: AI background failed ({str(e)[:150]})")
-            if bg is None:
-                bg, name = from_library(f"{day}-{i}")
-                if name and want_ai:
-                    notes[-1] += f", reused saved background {name}"
-                elif not name:
-                    notes.append(f"Pin {i}: used built-in background")
-
-            slug = product.lower().replace(" ", "-")
-            fname = f"{i}-{slug}.jpg"
-            out_path = os.path.join(out_dir, fname)
-            compose(shot_path, crop, headline,
-                    col(row, "tip_title") or "One small step",
-                    col(row, "tip_text") or "",
-                    cfg["includes_label"], cfg["includes"], cfg["cta"], out_path,
-                    disclaimer=cfg.get("disclaimer"), background=bg)
-            os.remove(shot_path)
-
-            desc = col(row, "description")
-            if cfg.get("disclaimer") and cfg["disclaimer"].lower() not in desc.lower():
-                desc = (desc + " " + cfg["disclaimer"]).strip()
-            caption = (f"{i}. {product} · {col(row, 'slot', 'time') or ''}\n\n"
-                       f"Title: {col(row, 'title')}\n\n"
-                       f"Description: {desc}\n\n"
-                       f"Link: {col(row, 'link')}\n"
-                       f"Board: {col(row, 'board')}")
-            with open(out_path, "rb") as fh:
-                # send as a document too, so Telegram doesn't compress it
-                if len(caption) <= 1024:
-                    tg("sendPhoto", caption=caption, files={"photo": fh})
-                else:
-                    tg("sendPhoto", files={"photo": fh})
-                    tg("sendMessage", text=caption)
-                fh.seek(0)
-                tg("sendDocument", files={"document": (fname, fh, "image/jpeg")})
+            path, _ = build_one(row, i, day, bg_mode, out_dir)
+            send_for_approval(path, row, i, day, total=len(rows))
             made += 1
         except Exception as e:
             traceback.print_exc()
-            errors.append(f"Pin {i} ({product or 'no product'}): {e}")
+            errors.append(f"Pin {i} ({col(row, 'product') or 'no product'}): {e}")
 
-    summary = f"✅ {made} of {len(rows)} pins ready. Queue them in Buffer."
+    summary = f"✅ {made} of {len(rows)} pins ready for your approval."
     if notes:
         summary += "\n\nNotes:\n" + "\n".join(notes)
     if errors:
