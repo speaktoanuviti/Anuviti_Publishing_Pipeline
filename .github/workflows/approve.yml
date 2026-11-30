@@ -2,14 +2,14 @@ name: Act on Telegram approvals
 
 on:
   schedule:
-    - cron: "*/10 * * * *"   # every 10 minutes (GitHub may delay a little)
+    - cron: "4,14,24,34,44,54 * * * *"   # aims for every 10 min; GitHub often runs it less often
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: pins
+  group: approvals
   cancel-in-progress: false
 
 jobs:

@@ -2,7 +2,13 @@ name: Daily Anuviti pins
 
 on:
   schedule:
-    - cron: "30 7 * * *"   # 07:30 UTC = 1:00 PM IST, after the 12:15 PM daily drafts run
+    # GitHub may delay or skip scheduled runs, so there are backups.
+    # Only the first one that succeeds sends pins (see state/last_sent.txt).
+    - cron: "17 7 * * *"   # 12:47 PM IST, after the 12:15 PM daily drafts run
+    - cron: "47 7 * * *"   # 1:17 PM IST backup
+    - cron: "23 8 * * *"   # 1:53 PM IST backup
+    - cron: "11 9 * * *"   # 2:41 PM IST backup
+    - cron: "37 10 * * *"  # 4:07 PM IST last backup
   workflow_dispatch:
     inputs:
       pin_date:
@@ -17,7 +23,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: pins
+  group: build-pins
   cancel-in-progress: false
 
 jobs:
@@ -46,9 +52,9 @@ jobs:
         run: |
           git config user.name "anuviti-pins-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add assets/backgrounds assets/illustrations
+          git add assets/backgrounds assets/illustrations state
           if ! git diff --cached --quiet; then
-            git commit -m "New backgrounds $(date -u +%F)"
+            git commit -m "Pins sent / new backgrounds $(date -u +%F)"
             git pull --rebase -q origin main
             git push
           fi

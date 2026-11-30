@@ -293,7 +293,17 @@ def main():
     #          "mix" = AI for half the pins, library for the rest.
     bg_mode = os.environ.get("BG_MODE", "ai").strip().lower() or "ai"
 
+    marker = os.path.join(ROOT, "state", "last_sent.txt")
+    scheduled = os.environ.get("GITHUB_EVENT_NAME") == "schedule"
+    if scheduled and os.path.exists(marker) and open(marker).read().strip() == day.isoformat():
+        print(f"Pins for {day} were already sent; this backup run has nothing to do.")
+        return
+
     rows = read_queue(env("PIN_QUEUE_CSV_URL"), day)
+    now_utc = dt.datetime.now(dt.timezone.utc)
+    if not rows and scheduled and (now_utc.hour, now_utc.minute) < (10, 30):
+        print(f"No Pin Queue rows for {day} yet; a later backup run will try again. ({LAST_QUEUE_INFO})")
+        return
     if not rows:
         tg("sendMessage", text=f"⚠️ Anuviti pins: no rows in Pin Queue for {day:%a %d %b} (US Eastern). "
                                f"Did the daily run fill it?\n\n({LAST_QUEUE_INFO})")
@@ -313,6 +323,10 @@ def main():
             traceback.print_exc()
             errors.append(f"Pin {i} ({col(row, 'product') or 'no product'}): {e}")
 
+    if made:
+        os.makedirs(os.path.dirname(marker), exist_ok=True)
+        with open(marker, "w") as fh:
+            fh.write(day.isoformat() + "\n")
     summary = f"✅ {made} of {len(rows)} pins ready for your approval."
     if notes:
         summary += "\n\nNotes:\n" + "\n".join(notes)
