@@ -1,7 +1,8 @@
 {
   "_note": "Buffer Pinterest channel and board IDs (not secret). Add new boards here: name exactly as in the Pin Queue 'Board' column -> Pinterest board serviceId.",
-  "channel_id": "6b0bcaa78541f09ecbe07a63",
+  "channel_id": "6b0e12028541f09ecb001d81",
   "boards": {
-    "ADHD Planner - Notion Template": "278097414429615892"
+    "ADHD Planner - Notion Template": "278097414429615892",
+    "Simple Budget Templates": "278097414429649431"
   }
 }
