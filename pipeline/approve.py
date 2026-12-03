@@ -148,6 +148,28 @@ def mark(msg, text):
        reply_markup={"inline_keyboard": []})
 
 
+# ---------- which pins still wait for an answer (state/pending/<date>.json)
+def update_pending(answered, now):
+    pdir = os.path.join(ROOT, "state", "pending")
+    if not os.path.isdir(pdir):
+        return
+    for f in os.listdir(pdir):
+        if not f.endswith(".json"):
+            continue
+        day_s, path = f[:-5], os.path.join(pdir, f)
+        try:
+            old = (now.date() - dt.date.fromisoformat(day_s)).days > 2
+        except ValueError:
+            old = True
+        left = [] if old else [i for i in json.load(open(path)) if (day_s, i) not in answered]
+        if left:
+            json.dump(left, open(path, "w"))
+        else:
+            os.remove(path)
+            if not old:
+                tg("sendMessage", text=f"✅ All pins for {day_s} answered. The approval checker will rest until the next batch.")
+
+
 # ---------- main loop
 def main():
     chat = str(env("TELEGRAM_CHAT_ID"))
@@ -163,7 +185,7 @@ def main():
     now = dt.datetime.now(dt.timezone.utc)
     outbox.tidy(now)
 
-    queue_cache, seen, rebuilt = {}, set(), False
+    queue_cache, seen, rebuilt, answered = {}, set(), False, set()
     for u in updates:
         cq = u.get("callback_query")
         if not cq:
@@ -195,6 +217,7 @@ def main():
 
             if action == "r":
                 mark(msg, "❌ Rejected. Nothing was sent to Buffer.")
+                answered.add(key)
             elif action == "n":
                 out_dir = tempfile.mkdtemp(prefix="pins-")
                 path, _ = run.build_one(row, i, day, "ai", out_dir, force_ai=True)
@@ -222,6 +245,7 @@ def main():
                 when = (due.astimezone(EASTERN).strftime("%a %d %b, %-I:%M %p ET") if scheduled
                         else "the next open slot in your Buffer queue (its time had passed)")
                 mark(msg, f"✅ Queued in Buffer for {when}.")
+                answered.add(key)
         except Exception as e:
             traceback.print_exc()
             tg("sendMessage", text=f"⚠️ Pin {i} ({day_s}): {e}", reply_to_message_id=msg.get("message_id"))
@@ -230,6 +254,7 @@ def main():
                           data={"callback_query_id": cq["id"]}, timeout=30)
 
     outbox.push()
+    update_pending(answered, now)
     if updates:  # confirm, so these taps aren't processed again
         requests.get(f"https://api.telegram.org/bot{token}/getUpdates",
                      params={"offset": updates[-1]["update_id"] + 1, "timeout": 0}, timeout=30)

@@ -18,10 +18,21 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Anything waiting for approval?
+        id: gate
+        run: |
+          if ls state/pending/*.json >/dev/null 2>&1; then
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Nothing waiting for approval; stopping here."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-python@v5
+        if: steps.gate.outputs.go == 'true'
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
+        if: steps.gate.outputs.go == 'true'
       - name: Process taps (approve -> Buffer, reject, new background)
         env:
           PIN_QUEUE_CSV_URL: ${{ secrets.PIN_QUEUE_CSV_URL }}
@@ -32,15 +43,16 @@ jobs:
           SCREENSHOTS_JSON: ${{ secrets.SCREENSHOTS_JSON }}
           BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
+        if: steps.gate.outputs.go == 'true'
         run: python pipeline/approve.py
-      - name: Save any new AI backgrounds
-        if: always()
+      - name: Save new backgrounds and the waiting list
+        if: always() && steps.gate.outputs.go == 'true'
         run: |
           git config user.name "anuviti-pins-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add assets/backgrounds assets/illustrations
+          git add assets/backgrounds assets/illustrations state
           if ! git diff --cached --quiet; then
-            git commit -m "New backgrounds $(date -u +%F)"
+            git commit -m "Approvals processed $(date -u +%F)"
             git pull --rebase -q origin main
             git push
           fi

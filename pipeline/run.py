@@ -313,16 +313,21 @@ def main():
     out_dir = tempfile.mkdtemp(prefix="pins-")  # outside the repo, never committed
     tg("sendMessage", text=f"🌿 Anuviti pins for {day:%a %d %b} (post 6:00–7:30 PM ET). {len(rows)} coming up. "
                            f"Tap ✅ to queue a pin in Buffer, ❌ to drop it, 🔁 for a new background.")
-    made = 0
+    made, waiting = 0, []
     for i, row in enumerate(rows, 1):
         try:
             path, _ = build_one(row, i, day, bg_mode, out_dir)
             send_for_approval(path, row, i, day, total=len(rows))
             made += 1
+            waiting.append(i)
         except Exception as e:
             traceback.print_exc()
             errors.append(f"Pin {i} ({col(row, 'product') or 'no product'}): {e}")
 
+    if waiting:  # the approval checker runs only while this list isn't empty
+        pdir = os.path.join(ROOT, "state", "pending")
+        os.makedirs(pdir, exist_ok=True)
+        json.dump(waiting, open(os.path.join(pdir, f"{day.isoformat()}.json"), "w"))
     if made:
         os.makedirs(os.path.dirname(marker), exist_ok=True)
         with open(marker, "w") as fh:
