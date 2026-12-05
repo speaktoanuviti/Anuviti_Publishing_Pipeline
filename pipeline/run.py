@@ -21,6 +21,18 @@ from zoneinfo import ZoneInfo
 
 import requests
 from PIL import Image
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+
+# Retry brief network blips (connection resets, 429/5xx) on safe-to-repeat calls:
+# Telegram, Drive and Cloudflare. Buffer's createPost is NOT retried, so a post
+# can never be created twice.
+http = requests.Session()
+_retry = Retry(total=5, connect=5, read=3, backoff_factor=2, allowed_methods=None,
+               status_forcelist=[429, 500, 502, 503, 504], raise_on_status=False)
+for _host in ("https://api.telegram.org", "https://drive.usercontent.google.com",
+              "https://api.cloudflare.com", "https://docs.google.com"):
+    http.mount(_host, HTTPAdapter(max_retries=_retry))
 
 sys.path.insert(0, os.path.dirname(__file__))
 from compose import compose, compose_tip  # noqa: E402
@@ -74,7 +86,7 @@ LAST_QUEUE_INFO = ""
 
 
 def read_queue(url, day):
-    r = requests.get(url, timeout=60)
+    r = http.get(url, timeout=60)
     r.raise_for_status()
     rows = list(csv.DictReader(io.StringIO(r.content.decode("utf-8-sig"))))
     want = day.isoformat()
@@ -98,7 +110,7 @@ def read_queue(url, day):
 
 def drive_image(file_id):
     url = f"https://drive.usercontent.google.com/download?id={file_id}&export=download"
-    r = requests.get(url, timeout=120)
+    r = http.get(url, timeout=120)
     r.raise_for_status()
     if "image" not in r.headers.get("content-type", ""):
         raise RuntimeError(f"Drive file {file_id} did not return an image. Check it's shared 'anyone with the link'.")
@@ -113,7 +125,7 @@ def cf_background(prompt, style=None, size=(768, 1152)):
         "width": (None, str(size[0])),
         "height": (None, str(size[1])),
     }
-    r = requests.post(url, headers={"Authorization": f"Bearer {token}"}, files=files, timeout=180)
+    r = http.post(url, headers={"Authorization": f"Bearer {token}"}, files=files, timeout=180)
     if r.status_code != 200:
         raise RuntimeError(f"Cloudflare {r.status_code}: {r.text[:300]}")
     if r.headers.get("content-type", "").startswith("image/"):
@@ -154,7 +166,7 @@ def tg(method, **kw):
     files = kw.pop("files", None)
     if "reply_markup" in kw and not isinstance(kw["reply_markup"], str):
         kw["reply_markup"] = json.dumps(kw["reply_markup"])
-    r = requests.post(f"https://api.telegram.org/bot{token}/{method}",
+    r = http.post(f"https://api.telegram.org/bot{token}/{method}",
                       data={"chat_id": chat, **kw}, files=files, timeout=60)
     if r.status_code != 200:
         print("Telegram error:", r.text[:300])

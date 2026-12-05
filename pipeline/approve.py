@@ -134,9 +134,9 @@ def wait_public(url, tries=12):
 
 def tg_file(file_id, dest):
     token = env("TELEGRAM_BOT_TOKEN")
-    info = requests.get(f"https://api.telegram.org/bot{token}/getFile", params={"file_id": file_id}, timeout=30).json()
+    info = run.http.get(f"https://api.telegram.org/bot{token}/getFile", params={"file_id": file_id}, timeout=30).json()
     path = info["result"]["file_path"]
-    r = requests.get(f"https://api.telegram.org/file/bot{token}/{path}", timeout=60)
+    r = run.http.get(f"https://api.telegram.org/file/bot{token}/{path}", timeout=60)
     r.raise_for_status()
     open(dest, "wb").write(r.content)
 
@@ -174,7 +174,7 @@ def update_pending(answered, now):
 def main():
     chat = str(env("TELEGRAM_CHAT_ID"))
     token = env("TELEGRAM_BOT_TOKEN")
-    ups = requests.get(f"https://api.telegram.org/bot{token}/getUpdates",
+    ups = run.http.get(f"https://api.telegram.org/bot{token}/getUpdates",
                        params={"timeout": 0, "allowed_updates": json.dumps(["callback_query"])}, timeout=30).json()
     if not ups.get("ok"):
         tg("sendMessage", text=f"⚠️ Approval checker couldn't read Telegram: {ups.get('description')}")
@@ -200,7 +200,7 @@ def main():
             continue
         key = (day_s, i)
         if key in seen:
-            requests.post(f"https://api.telegram.org/bot{token}/answerCallbackQuery",
+            run.http.post(f"https://api.telegram.org/bot{token}/answerCallbackQuery",
                           data={"callback_query_id": cq["id"]}, timeout=30)
             continue
         seen.add(key)
@@ -250,13 +250,13 @@ def main():
             traceback.print_exc()
             tg("sendMessage", text=f"⚠️ Pin {i} ({day_s}): {e}", reply_to_message_id=msg.get("message_id"))
         finally:
-            requests.post(f"https://api.telegram.org/bot{token}/answerCallbackQuery",
+            run.http.post(f"https://api.telegram.org/bot{token}/answerCallbackQuery",
                           data={"callback_query_id": cq["id"]}, timeout=30)
 
     outbox.push()
     update_pending(answered, now)
     if updates:  # confirm, so these taps aren't processed again
-        requests.get(f"https://api.telegram.org/bot{token}/getUpdates",
+        run.http.get(f"https://api.telegram.org/bot{token}/getUpdates",
                      params={"offset": updates[-1]["update_id"] + 1, "timeout": 0}, timeout=30)
     if rebuilt:
         print("REBUILT=1")
