@@ -39,5 +39,25 @@
     ],
     "cta": "Get Money Quest Flexible",
     "disclaimer": "A habit tool, not financial advice."
+  },
+  "Habit Tracker 2027": {
+    "includes_label": "The 2027 Habit Tracker & Planner includes:",
+    "includes": [
+      "Habit wheel, no streaks",
+      "Monthly and weekly pages",
+      "Welcome Back restart page"
+    ],
+    "cta": "Get the 2027 tracker",
+    "disclaimer": null
+  },
+  "2027 Planner Starter": {
+    "includes_label": "Anuviti's free 2027 starter includes:",
+    "includes": [
+      "Habit wheel",
+      "Welcome Back page",
+      "A monthly page"
+    ],
+    "cta": "Get the free starter pages",
+    "disclaimer": null
   }
 }
