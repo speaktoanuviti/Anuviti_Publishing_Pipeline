@@ -1,4 +1,8 @@
-"""Acts on Kaavya's Telegram taps (runs every 10 minutes on GitHub Actions).
+"""Acts on Kaavya's Telegram taps (GitHub Actions).
+
+Normally the Cloudflare Worker (worker/) starts this the moment she taps, with
+the tap in TAP_JSON. If the webhook is switched off, the 10-minute schedule
+reads taps with getUpdates as before (that is the rollback).
 
 ✅ Approve  -> the full-quality pin is placed on the `outbox` branch (so Buffer
               can fetch it from a public link) and queued in Buffer for its slot.
@@ -6,7 +10,7 @@
 🔁 New bg   -> the same pin is rebuilt with a fresh background and re-sent.
 
 Also tidies the outbox: a pin is removed once its post time is 6+ hours past.
-Taps older than 24 hours are dropped by Telegram, so approve the same day.
+Without the webhook, Telegram drops taps after 24 hours, so approve the same day.
 """
 import datetime as dt
 import json
@@ -167,44 +171,104 @@ def update_pending(answered, now):
         else:
             os.remove(path)
             if not old:
-                tg("sendMessage", text=f"✅ All pins for {day_s} answered. The approval checker will rest until the next batch.")
+                tg("sendMessage", text=f"✅ All pins for {day_s} answered.")
+
+
+# ---------- taps already acted on (so one button message is never acted on twice)
+ANSWERED = os.path.join(ROOT, "state", "answered.json")
+
+
+def load_answered():
+    try:
+        return json.load(open(ANSWERED))
+    except (OSError, ValueError):
+        return {}
+
+
+def remember(ledger, message_id, data):
+    ledger[str(message_id)] = data
+    os.makedirs(os.path.dirname(ANSWERED), exist_ok=True)
+    json.dump(dict(list(ledger.items())[-200:]), open(ANSWERED, "w"))
+
+
+# ---------- where taps come from
+def tap_from_worker(raw):
+    """The Worker has already checked the secret token and the chat ID."""
+    t = json.loads(raw)
+    msg = {"message_id": t["message_id"], "caption": t.get("caption") or ""}
+    if t.get("file_id"):
+        msg["document"] = {"file_id": t["file_id"]}
+    return {"data": t["data"], "message": msg}
+
+
+def webhook_health(token, now):
+    """While the webhook is on, say so in Telegram if taps are stuck."""
+    info = run.http.get(f"https://api.telegram.org/bot{token}/getWebhookInfo", timeout=30).json().get("result") or {}
+    recent = now.timestamp() - info.get("last_error_date", 0) < 3600
+    if info.get("pending_update_count", 0) and recent:
+        tg("sendMessage", text=f"⚠️ {info['pending_update_count']} tap(s) can't reach the approval Worker: "
+                               f"{info.get('last_error_message', 'unknown error')}. To go back to the old checker, "
+                               "run the 'Telegram webhook' workflow with 'off'.")
+
+
+def read_taps(token, chat, now):
+    """Old checker: returns (taps, next_offset)."""
+    ups = run.http.get(f"https://api.telegram.org/bot{token}/getUpdates",
+                       params={"timeout": 0, "allowed_updates": json.dumps(["callback_query"])}, timeout=30).json()
+    if not ups.get("ok"):
+        if ups.get("error_code") == 409 and "webhook" in str(ups.get("description", "")):
+            print("Webhook is on; the Worker handles taps.")
+            webhook_health(token, now)
+            return [], None
+        tg("sendMessage", text=f"⚠️ Approval checker couldn't read Telegram: {ups.get('description')}")
+        raise SystemExit(1)
+    updates = ups.get("result", [])
+    print(f"{len(updates)} tap(s) waiting")
+    taps = [u["callback_query"] for u in updates if u.get("callback_query")
+            and str(((u["callback_query"].get("message") or {}).get("chat") or {}).get("id")) == chat]
+    return taps, (updates[-1]["update_id"] + 1 if updates else None)
 
 
 # ---------- main loop
 def main():
     chat = str(env("TELEGRAM_CHAT_ID"))
     token = env("TELEGRAM_BOT_TOKEN")
-    ups = run.http.get(f"https://api.telegram.org/bot{token}/getUpdates",
-                       params={"timeout": 0, "allowed_updates": json.dumps(["callback_query"])}, timeout=30).json()
-    if not ups.get("ok"):
-        tg("sendMessage", text=f"⚠️ Approval checker couldn't read Telegram: {ups.get('description')}")
-        raise SystemExit(1)
-    updates = ups.get("result", [])
-    print(f"{len(updates)} tap(s) waiting")
-    outbox = Outbox()
     now = dt.datetime.now(dt.timezone.utc)
-    outbox.tidy(now)
+    raw = os.environ.get("TAP_JSON", "").strip()
+    taps, offset = ([tap_from_worker(raw)], None) if raw else read_taps(token, chat, now)
 
-    queue_cache, seen, rebuilt, answered = {}, set(), False, set()
-    for u in updates:
-        cq = u.get("callback_query")
-        if not cq:
-            continue
+    def ack(cq):  # the Worker has already answered its taps
+        if cq.get("id"):
+            run.http.post(f"https://api.telegram.org/bot{token}/answerCallbackQuery",
+                          data={"callback_query_id": cq["id"]}, timeout=30)
+
+    outbox = Outbox()
+    outbox.tidy(now)
+    ledger = load_answered()
+
+    queue_cache, seen, answered = {}, set(), set()
+    for cq in taps:
         msg = cq.get("message") or {}
-        if str((msg.get("chat") or {}).get("id")) != chat:
-            continue
         try:
             action, day_s, i_s = cq["data"].split("|")
             day, i = dt.date.fromisoformat(day_s), int(i_s)
+            if action not in ("a", "r", "n") or i < 1:
+                raise ValueError(action)
         except Exception:
             continue
         key = (day_s, i)
         if key in seen:
-            run.http.post(f"https://api.telegram.org/bot{token}/answerCallbackQuery",
-                          data={"callback_query_id": cq["id"]}, timeout=30)
+            ack(cq)
             continue
         seen.add(key)
+        queued = sending = False
+        row = {}
         try:
+            if str(msg.get("message_id")) in ledger:
+                tg("editMessageReplyMarkup", message_id=msg["message_id"], reply_markup={"inline_keyboard": []})
+                tg("sendMessage", text=f"Pin {i} ({day_s}) was already answered, so nothing was done again.",
+                   reply_to_message_id=msg["message_id"])
+                continue
             if day_s not in queue_cache:
                 queue_cache[day_s] = run.read_queue(env("PIN_QUEUE_CSV_URL"), day)
             rows = queue_cache[day_s]
@@ -218,12 +282,21 @@ def main():
             if action == "r":
                 mark(msg, "❌ Rejected. Nothing was sent to Buffer.")
                 answered.add(key)
+                remember(ledger, msg["message_id"], cq["data"])
             elif action == "n":
                 out_dir = tempfile.mkdtemp(prefix="pins-")
+                run.notes.clear()
                 path, _ = run.build_one(row, i, day, "ai", out_dir, force_ai=True)
+                # a Tip picture belongs to its prompt: never swap in another pin's saved one
+                if run.is_tip(row) and run.notes:
+                    raise RuntimeError(f"Couldn't make a new image, so the old pin is unchanged. {run.notes[0]}")
+                sent = run.send_for_approval(path, row, i, day)
+                if sent.status_code != 200:
+                    raise RuntimeError("The new version was made but couldn't be sent to Telegram")
+                remember(ledger, msg["message_id"], cq["data"])
                 mark(msg, "🔁 Replaced by a new version (below).")
-                run.send_for_approval(path, row, i, day)
-                rebuilt = True
+                if run.notes:
+                    tg("sendMessage", text="⚠️ " + "\n".join(run.notes))
             elif action == "a":
                 doc = msg.get("document")
                 if not doc:
@@ -241,25 +314,30 @@ def main():
                 url = RAW + name
                 if not wait_public(url):
                     raise RuntimeError("The image link didn't come online in time. Tap Approve again in 10 minutes.")
+                sending = True
                 post, _ = buffer_post(url, row, due, scheduled)
+                queued = True
+                answered.add(key)
+                remember(ledger, msg["message_id"], cq["data"])
                 when = (due.astimezone(EASTERN).strftime("%a %d %b, %-I:%M %p ET") if scheduled
                         else "the next open slot in your Buffer queue (its time had passed)")
                 mark(msg, f"✅ Queued in Buffer for {when}.")
-                answered.add(key)
         except Exception as e:
             traceback.print_exc()
-            tg("sendMessage", text=f"⚠️ Pin {i} ({day_s}): {e}", reply_to_message_id=msg.get("message_id"))
+            note = ""
+            if sending and not queued and isinstance(e, requests.RequestException):
+                note = " Buffer may or may not have it: check your Buffer queue before tapping Approve again."
+            tg("sendMessage", text=f"⚠️ Pin {i} ({day_s}): {e}{note}", reply_to_message_id=msg.get("message_id"))
+            if raw and not queued:  # put the buttons back so she can try again
+                tg("editMessageReplyMarkup", message_id=msg["message_id"], reply_markup=run.buttons(day, i, run.is_tip(row)))
         finally:
-            run.http.post(f"https://api.telegram.org/bot{token}/answerCallbackQuery",
-                          data={"callback_query_id": cq["id"]}, timeout=30)
+            ack(cq)
 
     outbox.push()
     update_pending(answered, now)
-    if updates:  # confirm, so these taps aren't processed again
+    if offset:  # confirm, so these taps aren't processed again
         run.http.get(f"https://api.telegram.org/bot{token}/getUpdates",
-                     params={"offset": updates[-1]["update_id"] + 1, "timeout": 0}, timeout=30)
-    if rebuilt:
-        print("REBUILT=1")
+                     params={"offset": offset, "timeout": 0}, timeout=30)
 
 
 if __name__ == "__main__":
