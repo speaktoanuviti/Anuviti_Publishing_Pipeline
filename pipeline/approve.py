@@ -262,6 +262,7 @@ def main():
             continue
         seen.add(key)
         queued = sending = False
+        row = {}
         try:
             if str(msg.get("message_id")) in ledger:
                 tg("editMessageReplyMarkup", message_id=msg["message_id"], reply_markup={"inline_keyboard": []})
@@ -286,6 +287,9 @@ def main():
                 out_dir = tempfile.mkdtemp(prefix="pins-")
                 run.notes.clear()
                 path, _ = run.build_one(row, i, day, "ai", out_dir, force_ai=True)
+                # a Tip picture belongs to its prompt: never swap in another pin's saved one
+                if run.is_tip(row) and run.notes:
+                    raise RuntimeError(f"Couldn't make a new image, so the old pin is unchanged. {run.notes[0]}")
                 sent = run.send_for_approval(path, row, i, day)
                 if sent.status_code != 200:
                     raise RuntimeError("The new version was made but couldn't be sent to Telegram")
@@ -325,7 +329,7 @@ def main():
                 note = " Buffer may or may not have it: check your Buffer queue before tapping Approve again."
             tg("sendMessage", text=f"⚠️ Pin {i} ({day_s}): {e}{note}", reply_to_message_id=msg.get("message_id"))
             if raw and not queued:  # put the buttons back so she can try again
-                tg("editMessageReplyMarkup", message_id=msg["message_id"], reply_markup=run.buttons(day, i))
+                tg("editMessageReplyMarkup", message_id=msg["message_id"], reply_markup=run.buttons(day, i, run.is_tip(row)))
         finally:
             ack(cq)
 

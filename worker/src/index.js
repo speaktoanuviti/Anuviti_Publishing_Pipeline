@@ -3,7 +3,7 @@
 // It never talks to Buffer; pipeline/approve.py does that, and only for an Approve tap.
 
 const TAP = /^[arn]\|\d{4}-\d{2}-\d{2}\|\d{1,2}$/;
-const LABEL = { a: "Approve", r: "Reject", n: "New background" };
+const LABEL = { a: "Approve", r: "Reject", n: "New picture" };
 
 async function telegram(env, method, body) {
   try {

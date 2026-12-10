@@ -26,7 +26,7 @@ def main():
         tg("editMessageReplyMarkup", {"chat_id": chat, "message_id": tap["message_id"], "reply_markup": {
             "inline_keyboard": [[{"text": "✅ Approve", "callback_data": f"a|{k}"},
                                  {"text": "❌ Reject", "callback_data": f"r|{k}"},
-                                 {"text": "🔁 New background", "callback_data": f"n|{k}"}]]}})
+                                 {"text": "🔁 New picture", "callback_data": f"n|{k}"}]]}})
 
 
 if __name__ == "__main__":

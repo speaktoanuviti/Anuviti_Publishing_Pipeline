@@ -102,3 +102,30 @@ def test_scheduled_run_is_quiet_while_webhook_is_on(world):
                         "description": "Conflict: can't use getUpdates method while webhook is active"}
     approve.main()
     assert world["tg"] == [] and world["buffer"] == []
+
+
+TIP = {**ROW, "Post type": "Tip", "Headline": "h", "Image prompt": "a man tying a sneaker",
+       "Point 1": "one", "Soft mention": "s"}
+
+
+def test_tip_new_image_reuses_the_same_prompt(world, monkeypatch, tmp_path):
+    from PIL import Image
+    prompts, sent = [], []
+    monkeypatch.setattr(run, "read_queue", lambda u, d: [TIP] * 4)
+    monkeypatch.setattr(run, "cf_background", lambda p, **k: prompts.append(p) or Image.new("RGB", (1024, 768)))
+    monkeypatch.setattr(run, "save_to_library", lambda *a, **k: None)
+    monkeypatch.setattr(run, "send_for_approval", lambda path, *a: sent.append(os.path.exists(path)) or Resp())
+    tap(monkeypatch, "n")
+    assert prompts == ["a man tying a sneaker"] and sent == [True] and world["buffer"] == []
+
+
+def test_tip_new_image_failure_keeps_the_old_pin(world, monkeypatch):
+    def flagged(*a, **k): raise RuntimeError("flagged")
+    sent = []
+    monkeypatch.setattr(run, "read_queue", lambda u, d: [TIP] * 4)
+    monkeypatch.setattr(run, "cf_background", flagged)
+    monkeypatch.setattr(run, "send_for_approval", lambda *a: sent.append(1) or Resp())
+    tap(monkeypatch, "n")
+    assert sent == [] and approve.load_answered() == {}
+    last = world["tg"][-1]
+    assert last[1]["reply_markup"]["inline_keyboard"][0][2]["text"] == "🔁 New image"

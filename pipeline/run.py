@@ -176,12 +176,12 @@ def tg(method, **kw):
 EASTERN = ZoneInfo("America/New_York")
 
 
-def buttons(day, i):
+def buttons(day, i, tip=False):
     k = f"{day.isoformat()}|{i}"
     return {"inline_keyboard": [[
         {"text": "✅ Approve", "callback_data": f"a|{k}"},
         {"text": "❌ Reject", "callback_data": f"r|{k}"},
-        {"text": "🔁 New background", "callback_data": f"n|{k}"},
+        {"text": "🔁 New image" if tip else "🔁 New background", "callback_data": f"n|{k}"},
     ]]}
 
 
@@ -294,7 +294,7 @@ def send_for_approval(path, row, i, day, total=None):
         fh.seek(0)
         short = (f"Pin {i}{f' of {total}' if total else ''} · {product} · {'Tip' if is_tip(row) else 'Sell'} · {day:%a %d %b} {col(row, 'slot', 'time')}\n"
                  f"Full-quality file. Approve to queue it in Buffer.")
-        return tg("sendDocument", caption=short, reply_markup=buttons(day, i),
+        return tg("sendDocument", caption=short, reply_markup=buttons(day, i, is_tip(row)),
            files={"document": (os.path.basename(path), fh, "image/jpeg")})
 
 
@@ -324,7 +324,7 @@ def main():
     import tempfile
     out_dir = tempfile.mkdtemp(prefix="pins-")  # outside the repo, never committed
     tg("sendMessage", text=f"🌿 Anuviti pins for {day:%a %d %b} (post 6:00–7:30 PM ET). {len(rows)} coming up. "
-                           f"Tap ✅ to queue a pin in Buffer, ❌ to drop it, 🔁 for a new background.")
+                           f"Tap ✅ to queue a pin in Buffer, ❌ to drop it, 🔁 for a new picture.")
     made, waiting = 0, []
     for i, row in enumerate(rows, 1):
         try:

@@ -16,7 +16,7 @@ Builds the day's 4 Pinterest pins and sends them to Telegram for approval. **Not
 4. Each tap goes to a free Cloudflare Worker (`worker/`), which checks Telegram's secret token and your chat ID, answers the tap and starts `approve.py` with it:
    - ✅ **Approve**: copies the pin to the `outbox` branch (random file name, history wiped on every change) and queues it in Buffer for its slot. If the slot has passed, it goes to the next open slot in the Buffer queue. The image is removed from `outbox` 6 hours after posting.
    - ❌ **Reject**: nothing is sent anywhere; the slot stays empty that day.
-   - 🔁 **New background**: same pin, fresh AI background, sent again with buttons.
+   - 🔁 **New image** (Tip) / **New background** (Sell): same pin and prompt, fresh AI picture, sent again with buttons.
    If a tap fails, Telegram tells you and the buttons come back.
 
 Only AI backgrounds are stored on `main`. Finished pins, screenshots and screenshot IDs are never committed there.
