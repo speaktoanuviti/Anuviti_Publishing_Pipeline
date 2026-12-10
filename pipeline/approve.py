@@ -92,12 +92,16 @@ def buffer_post(image_url, row, due_utc, scheduled):
     board_id = BUFFER["boards"].get(board)
     if not board_id:
         raise RuntimeError(f"Board '{board}' isn't in pipeline/buffer.json yet. Create it in Pinterest, then ask Claude to add it.")
+    image = {"url": image_url}
+    alt = col(row, "alt_text")[:500]  # Pinterest's limit
+    if alt:
+        image["metadata"] = {"altText": alt}
     inp = {
         "channelId": BUFFER["channel_id"],
         "text": run.description_for(row),
         "schedulingType": "automatic",
         "mode": "customScheduled" if scheduled else "addToQueue",
-        "assets": [{"image": {"url": image_url}}],
+        "assets": [{"image": image}],
         "metadata": {"pinterest": {"boardServiceId": board_id, "title": col(row, "title")[:100],
                                    "url": col(row, "link")}},
     }

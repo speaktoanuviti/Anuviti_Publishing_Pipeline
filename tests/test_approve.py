@@ -10,6 +10,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "pipeline"))
 import approve  # noqa: E402
 import run  # noqa: E402
 
+REAL_BUFFER_POST = approve.buffer_post
+
 ROW = {"Product": "Money Quest Flexible", "Board": "Simple Budget Templates", "Slot": "7:30 PM",
        "Title": "t", "Description": "d", "Link": "https://example.com"}
 
@@ -129,3 +131,23 @@ def test_tip_new_image_failure_keeps_the_old_pin(world, monkeypatch):
     assert sent == [] and approve.load_answered() == {}
     last = world["tg"][-1]
     assert last[1]["reply_markup"]["inline_keyboard"][0][2]["text"] == "🔁 New image"
+
+
+@pytest.mark.parametrize("cell,sent", [("A desk with a planner", "A desk with a planner"),
+                                       ("x" * 600, "x" * 500), ("  ", None)])
+def test_alt_text_goes_to_buffer_only_when_filled(monkeypatch, cell, sent):
+    posted = {}
+
+    class Reply:
+        status_code = 200
+        headers = {"content-type": "application/json"}
+
+        def json(self):
+            return {"data": {"createPost": {"post": {"id": "p"}}}}
+
+    monkeypatch.setenv("BUFFER_API_KEY", "k")
+    monkeypatch.setitem(approve.BUFFER["boards"], ROW["Board"], "b1")
+    monkeypatch.setattr(approve.requests, "post", lambda url, **kw: posted.update(kw["json"]) or Reply())
+    REAL_BUFFER_POST("https://example.com/p.jpg", {**ROW, "Alt text": cell}, None, False)
+    image = posted["variables"]["input"]["assets"][0]["image"]
+    assert image.get("metadata") == ({"altText": sent} if sent else None)
