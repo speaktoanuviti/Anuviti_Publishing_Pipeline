@@ -4,6 +4,10 @@ on:
   schedule:
     - cron: "4,14,24,34,44,54 * * * *"   # aims for every 10 min; GitHub often runs it less often
   workflow_dispatch:
+    inputs:
+      tap:
+        description: "Filled in by the Cloudflare Worker. Leave empty to check for taps by hand."
+        required: false
 
 permissions:
   contents: write
@@ -11,6 +15,7 @@ permissions:
 concurrency:
   group: approvals
   cancel-in-progress: false
+  queue: max   # several quick taps wait in line instead of replacing each other
 
 jobs:
   approve:
@@ -18,10 +23,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}   # latest state, even if this run waited in line
       - name: Anything waiting for approval?
         id: gate
+        env:
+          TAP_JSON: ${{ inputs.tap }}
         run: |
-          if ls state/pending/*.json >/dev/null 2>&1; then
+          if [ -n "$TAP_JSON" ] || ls state/pending/*.json >/dev/null 2>&1; then
             echo "go=true" >> "$GITHUB_OUTPUT"
           else
             echo "Nothing waiting for approval; stopping here."
@@ -34,7 +43,9 @@ jobs:
       - run: pip install -r requirements.txt
         if: steps.gate.outputs.go == 'true'
       - name: Process taps (approve -> Buffer, reject, new background)
+        id: process
         env:
+          TAP_JSON: ${{ inputs.tap }}
           PIN_QUEUE_CSV_URL: ${{ secrets.PIN_QUEUE_CSV_URL }}
           CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
@@ -56,3 +67,12 @@ jobs:
             git pull --rebase -q origin main
             git push
           fi
+      - name: Tell Kaavya if this run failed
+        if: (failure() || cancelled()) && inputs.tap != ''
+        env:
+          TAP_JSON: ${{ inputs.tap }}
+          PROCESSED: ${{ steps.process.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python3 pipeline/tap_failed.py

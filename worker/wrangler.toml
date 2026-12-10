@@ -1,0 +1,8 @@
+name = "anuviti-approvals"
+main = "src/index.js"
+compatibility_date = "2026-06-01"
+workers_dev = true
+
+[vars]
+GITHUB_REPO = "speaktoanuviti/Anuviti_Publishing_Pipeline"
+GITHUB_REF = "main"

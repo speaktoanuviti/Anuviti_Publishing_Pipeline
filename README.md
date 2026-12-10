@@ -13,11 +13,11 @@ Builds the day's 4 Pinterest pins and sends them to Telegram for approval. **Not
    - saves the pin to `docs/pins/<date>/` (public via GitHub Pages),
    - sends the pin + title, description, link and board to Telegram, with buttons.
 3. If Cloudflare fails, it reuses a saved background; if none exist, a built-in one.
-4. `approve.py` runs every 10 minutes and acts on the taps:
+4. Each tap goes to a free Cloudflare Worker (`worker/`), which checks Telegram's secret token and your chat ID, answers the tap and starts `approve.py` with it:
    - ✅ **Approve**: copies the pin to the `outbox` branch (random file name, history wiped on every change) and queues it in Buffer for its slot. If the slot has passed, it goes to the next open slot in the Buffer queue. The image is removed from `outbox` 6 hours after posting.
    - ❌ **Reject**: nothing is sent anywhere; the slot stays empty that day.
    - 🔁 **New background**: same pin, fresh AI background, sent again with buttons.
-   Telegram only keeps taps for 24 hours, so approve the same day.
+   If a tap fails, Telegram tells you and the buttons come back.
 
 Only AI backgrounds are stored on `main`. Finished pins, screenshots and screenshot IDs are never committed there.
 
@@ -35,6 +35,14 @@ Secrets (Settings → Secrets and variables → Actions → Secrets):
 | `SCREENSHOTS_JSON` | Drive screenshot IDs + crops per product |
 | `BUFFER_API_KEY` | Buffer personal API key |
 
+Also needed for instant approvals:
+
+| Name | What |
+| --- | --- |
+| `CF_WORKERS_TOKEN` | Cloudflare token that can edit Workers |
+| `TELEGRAM_WEBHOOK_SECRET` | A long random string you make up (letters, numbers, - or _) |
+| `GH_DISPATCH_TOKEN` | Fine-grained GitHub token: this repo only, Actions read and write. Note its expiry date. |
+
 Optional variable (same page → Variables): `BG_MODE` = `ai` (default), `library` (no AI, reuse saved backgrounds), or `mix`.
 
 ## Two pin types
@@ -50,6 +58,14 @@ Sell pins use Tip title + Tip text. Tip pins use Subline, Tip title (box heading
 
 Product must be one of: `Calm Starter`, `Calm Work Bundle`, `Money Quest Fixed`, `Money Quest Flexible`.
 Money Quest rows containing "ADHD" are skipped, and the disclaimer is added to the description if missing.
+
+## Instant approvals: switch on, roll back
+
+Actions → **Telegram webhook** → Run workflow:
+
+- `deploy` once (and after any change in `worker/`), then `on`.
+- `off` rolls back: the 10-minute checker reads taps again, with no code change. Telegram keeps taps for only 24 hours in that mode.
+- `status` shows which is active.
 
 ## Run by hand
 
