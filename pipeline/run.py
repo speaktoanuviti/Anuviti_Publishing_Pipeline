@@ -323,7 +323,7 @@ def main():
 
     import tempfile
     out_dir = tempfile.mkdtemp(prefix="pins-")  # outside the repo, never committed
-    tg("sendMessage", text=f"🌿 Anuviti pins for {day:%a %d %b} (post 6:00–7:30 PM ET). {len(rows)} coming up. "
+    tg("sendMessage", text=f"🌿 Anuviti pins for {day:%a %d %b} (post 5:30–7:30 PM ET). {len(rows)} coming up. "
                            f"Tap ✅ to queue a pin in Buffer, ❌ to drop it, 🔁 for a new picture.")
     made, waiting = 0, []
     for i, row in enumerate(rows, 1):
