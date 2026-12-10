@@ -1,0 +1,4 @@
+tip1 4b: ok (1024, 768) Calm Work Bundle
+tip1 9b: FAILED Cloudflare 400: {"errors":[{"message":"AiError: AiError: Your output has been flagged. Please choose another prompt / input image combination (4880fe61-3ce2-400b-ba19-705de38abc6c)","code":3030}],"success":false,"result":{},"messages":[]}
+tip2 4b: ok (1024, 768) Money Quest Flexible
+tip2 9b: ok (1024, 768) Money Quest Flexible
