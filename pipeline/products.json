@@ -1,5 +1,5 @@
 {
-  "_note": "Fixed text per product. Screenshot Drive IDs live in the SCREENSHOTS_JSON secret, never in this repo. The daily run supplies headline, tip, image prompt, title, description, link and board.",
+  "_note": "Fixed text per product. Screenshots come from the Pin Queue row (Screenshot ID + Screenshot Crop), chosen by the daily run from the Notion list. The daily run supplies headline, tip, image prompt, title, description, link and board.",
   "Calm Starter": {
     "includes_label": "Anuviti's free Calm Starter includes:",
     "includes": [
