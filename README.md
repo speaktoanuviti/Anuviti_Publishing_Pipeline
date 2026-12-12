@@ -32,7 +32,7 @@ Secrets (Settings → Secrets and variables → Actions → Secrets):
 | `CF_API_TOKEN` | Cloudflare token (Workers AI permission) |
 | `TELEGRAM_BOT_TOKEN` | Token for @Anuviti_Marketing_Bot |
 | `TELEGRAM_CHAT_ID` | Your chat ID with the bot |
-| `SCREENSHOTS_JSON` | Drive screenshot IDs + crops per product |
+| `SCREENSHOTS_JSON` | Legacy and optional. Screenshots now come from the Pin Queue row (Screenshot ID + Screenshot Crop); if set, it only fills in a missing crop and rotates rows that have no ID. Delete it once the queue columns are in use. |
 | `BUFFER_API_KEY` | Buffer personal API key |
 
 Also needed for instant approvals:
@@ -52,7 +52,7 @@ Optional variable (same page → Variables): `BG_MODE` = `ai` (default), `librar
 
 ## Pin Queue columns
 
-Date (YYYY-MM-DD, US Eastern) · Slot · Product · Headline · Tip title · Tip text · Image prompt · Title · Description · Link · Board · Screenshot ID (optional) · Status · Post type (Tip/Sell) · Subline · Point 1 · Point 2 · Point 3 · Soft mention
+Date (YYYY-MM-DD, US Eastern) · Slot · Product · Headline · Tip title · Tip text · Image prompt · Title · Description · Link · Board · Screenshot ID · Screenshot Crop (`phone` or `left,top,right,bottom`; blank = phone crop) · Status · Post type (Tip/Sell) · Subline · Point 1 · Point 2 · Point 3 · Soft mention
 
 Sell pins use Tip title + Tip text. Tip pins use Subline, Tip title (box heading), Point 1-3 and Soft mention; the Image prompt describes the illustration.
 

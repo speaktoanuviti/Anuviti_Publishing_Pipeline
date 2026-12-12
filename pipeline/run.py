@@ -185,6 +185,42 @@ def buttons(day, i, tip=False):
     ]]}
 
 
+def parse_crop(text):
+    """'phone' or 'left,top,right,bottom' (brackets and spaces allowed) -> 'phone' or a 4-int list."""
+    t = (text or "").strip().strip("[]()").strip()
+    if not t or t.lower() == "phone":
+        return "phone"
+    try:
+        nums = [int(float(x)) for x in re.split(r"[,\s]+", t) if x]
+    except ValueError:
+        nums = []
+    if len(nums) != 4 or nums[0] >= nums[2] or nums[1] >= nums[3] or min(nums) < 0:
+        raise RuntimeError(f"Screenshot Crop '{text}' is not 'phone' or 'left,top,right,bottom' (e.g. 190,240,1560,1500)")
+    return nums
+
+
+def pick_screenshot(row, shots, day, i):
+    """Choose the screenshot for a Sell pin: {'id': Drive file ID, 'crop': 'phone' or [l, t, r, b]}.
+
+    The Pin Queue row is the source of truth: Screenshot ID plus Screenshot Crop (blank = phone crop).
+    Legacy fallback while the SCREENSHOTS_JSON secret still exists: a row with an ID but no crop takes
+    that ID's crop from the secret, and a row with no ID rotates through the secret's list by date.
+    """
+    sid = col(row, "screenshot_id", "screenshot")
+    crop_text = col(row, "screenshot_crop", "crop")
+    if sid:
+        if crop_text:
+            return {"id": sid, "crop": parse_crop(crop_text)}
+        known = next((s for s in shots if s["id"] == sid), None)
+        if known:
+            return known
+        notes.append(f"Pin {i}: no Screenshot Crop given for {sid}, used the phone crop")
+        return {"id": sid, "crop": "phone"}
+    if shots:
+        return shots[day.toordinal() % len(shots)]
+    raise RuntimeError("Sell pin has no Screenshot ID (fill the Screenshot ID and Screenshot Crop columns in Pin Queue)")
+
+
 def build_one(row, i, day, bg_mode, out_dir, force_ai=False):
     """Compose one pin. Returns (path, product). Raises on hard errors."""
     product = col(row, "product")
@@ -199,12 +235,7 @@ def build_one(row, i, day, bg_mode, out_dir, force_ai=False):
     if is_tip(row):
         return build_tip(row, i, day, bg_mode, out_dir, force_ai, cfg), product
 
-    sid = col(row, "screenshot_id", "screenshot")
-    shots = cfg["screenshots"]
-    if not shots and not sid:
-        raise RuntimeError(f"No screenshots for '{product}' in the SCREENSHOTS_JSON secret")
-    pick = next((s for s in shots if s["id"] == sid), None) if sid else None
-    pick = pick or ({"id": sid, "crop": "phone"} if sid else shots[day.toordinal() % len(shots)])
+    pick = pick_screenshot(row, cfg["screenshots"], day, i)
     shot = drive_image(pick["id"])
     crop = PHONE_CROP if pick["crop"] == "phone" else tuple(pick["crop"])
     if crop[2] > shot.width or crop[3] > shot.height:
