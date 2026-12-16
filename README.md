@@ -5,7 +5,7 @@ Builds the day's 4 Pinterest pins and sends them to Telegram for approval. **Not
 ## How it works
 
 1. The Notion daily run (12:15 PM IST) fills the **Pin Queue** tab in *Anuviti Metrics*.
-2. This workflow runs at 1:00 PM IST (07:30 UTC) and, for each row dated today (US Eastern):
+2. The Cloudflare Worker's cron trigger starts this workflow at 1:00 PM IST (07:30 UTC), and warns in Telegram if GitHub won't start it. GitHub's own schedule stays as a backup; pins are sent once a day. For each row dated today (US Eastern), it:
    - downloads the product screenshot from Drive (`pipeline/products.json`, rotates daily),
    - asks Cloudflare Workers AI (`flux-2-klein-4b`) for a **background only**,
    - saves that background to `assets/backgrounds/` (the library grows every day),
