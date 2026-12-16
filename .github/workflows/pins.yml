@@ -1,14 +1,16 @@
 name: Daily Anuviti pins
 
 on:
-  schedule:
-    # GitHub may delay or skip scheduled runs, so there are backups.
-    # Only the first one that succeeds sends pins (see state/last_sent.txt).
-    - cron: "17 7 * * *"   # 12:47 PM IST, after the 12:15 PM daily drafts run
-    - cron: "47 7 * * *"   # 1:17 PM IST backup
-    - cron: "23 8 * * *"   # 1:53 PM IST backup
-    - cron: "11 9 * * *"   # 2:41 PM IST backup
-    - cron: "37 10 * * *"  # 4:07 PM IST last backup
+  # TEST: GitHub's own schedule is paused so the Cloudflare Worker's 07:30 UTC cron is the only automatic start.
+  # To restore the backups, delete the leading "#" on the lines below (and this note).
+  # schedule:
+  #   # GitHub may delay or skip scheduled runs, so there are backups.
+  #   # Only the first one that succeeds sends pins (see state/last_sent.txt).
+  #   - cron: "17 7 * * *"   # 12:47 PM IST, after the 12:15 PM daily drafts run
+  #   - cron: "47 7 * * *"   # 1:17 PM IST backup
+  #   - cron: "23 8 * * *"   # 1:53 PM IST backup
+  #   - cron: "11 9 * * *"   # 2:41 PM IST backup
+  #   - cron: "37 10 * * *"  # 4:07 PM IST last backup
   workflow_dispatch:
     inputs:
       pin_date:
